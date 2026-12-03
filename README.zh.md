@@ -134,6 +134,7 @@ iOS 的搜索和寻路走的是服务器，只有 iOS SDK Key 不够。
 | 地点封面、AI 看图片 | 腾讯云 COS：`TENCENT_COS_SECRET_ID`、`TENCENT_COS_SECRET_KEY`、`TENCENT_COS_REGION`、`TENCENT_COS_BUCKET`。建议用只有该存储桶读写权限的子账号；存储桶要配置 CORS，允许本站来源 PUT 上传，图片要能被浏览器和模型读取 |
 | AI 联网搜索 | `BRAVE_API_KEY`（Brave Search API） |
 | AI 读网页 | `FIRECRAWL_API_KEY`（Firecrawl） |
+| AI 查询机酒餐饮（可选） | `CTRIP_WENDAO_TOKEN`（携程问道）、`FLYAI_API_KEY`（飞猪 FlyAI）、`MEITUAN_HT_TOKEN`（美团酒旅） |
 
 所有变量的完整说明见 [env.example](env.example)。地图、AI、存储和联网服务可能各自计费；浏览器端 Key 会随网页下发，记得设好平台限制，服务端 Key 和密钥不要提交进仓库。
 

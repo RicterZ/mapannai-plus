@@ -224,6 +224,7 @@ MCP 工具直接调用服务层，不需要绕回本站 HTTP API。Web 与 MCP �
 - 面板进出动画统一使用 `app-panel` / `panel-backdrop`；退出结束后才隐藏，关闭时立即设为 inert，快速开关必须清理旧动画帧和定时器。
 - 日期 / 旅行切换立即提交内容，新内容仅播放短入场动画；不得为播放退出动画延迟导航或锁住按钮。拖拽后的短暂点击隔离保留，并清理解锁定时器。
 - 表单弹窗使用 `modal-viewport` 跟随 VisualViewport（含软键盘与视口偏移），地图画布不跟随键盘缩小。移动端打开表单不自动唤起键盘，弹窗保持键盘焦点与 Escape 关闭行为。
+- 旅行查询工具 `src/lib/mcp/tools/travel-tools.ts`：`CTRIP_WENDAO_TOKEN` 注册 ctrip_travel_query（直连携程问道 HTTP），`MEITUAN_HT_TOKEN` 注册 meituan_travel_query（直连美团酒旅 HTTP，最长150秒），`FLYAI_API_KEY` 注册 fliggy_ai_search / fliggy_search_flights / hotels / trains / poi（飞猪要求官方签名，由镜像内全局安装的固定版本 `@fly-ai/flyai-cli@1.0.16` 以参数数组执行，仅传入PATH/HOME/Key）。未配置对应变量不注册；均为只读工具，列入 readOnlyTools。结果包装为非可信参考并截断12000字，上游错误不透传、日志只记服务名与错误类别；不代订付款，坐标仍用 search_places 核实。验证 `npx tsx scripts/test-travel-tools.ts` 使用本地HTTP与假CLI，不访问真实平台。
 - 地图小圆球动画通过 `src/lib/ui/animation-loop.ts` 调度；隐藏页面取消帧，回到前台恢复，运行时切换减少动态效果设置也应停止动画并清理小圆球。
 
 ## 图片与认证

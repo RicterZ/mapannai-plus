@@ -29,7 +29,7 @@ RUN groupadd --system --gid 1001 nodejs && \
 
 WORKDIR /app
 
-RUN npm install --global @brave/brave-search-mcp-server@2.1.4 firecrawl-mcp@3.29.1 && npm cache clean --force
+RUN npm install --global @brave/brave-search-mcp-server@2.1.4 firecrawl-mcp@3.29.1 @fly-ai/flyai-cli@1.0.16 && npm cache clean --force
 ENV BRAVE_MCP_TRANSPORT=stdio
 ENV BRAVE_MCP_ENABLED_TOOLS=brave_web_search
 ENV HTTP_STREAMABLE_SERVER=false

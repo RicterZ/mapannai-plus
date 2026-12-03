@@ -136,6 +136,7 @@ iOS search and routing go through the server, so an iOS SDK key alone isn't enou
 | Place photos and image input for AI | Tencent Cloud COS: `TENCENT_COS_SECRET_ID`, `TENCENT_COS_SECRET_KEY`, `TENCENT_COS_REGION`, `TENCENT_COS_BUCKET`. Prefer a subaccount scoped to the bucket; configure bucket CORS to allow PUT uploads from your site, and keep images readable by browsers and models |
 | AI web search | `BRAVE_API_KEY` (Brave Search API) |
 | AI page reading | `FIRECRAWL_API_KEY` (Firecrawl) |
+| AI travel queries (optional) | `CTRIP_WENDAO_TOKEN` (Ctrip Wendao), `FLYAI_API_KEY` (Fliggy FlyAI), `MEITUAN_HT_TOKEN` (Meituan Travel) |
 
 Every variable is documented in [env.example](env.example). Maps, AI, storage and web services may each bill separately. Browser keys ship with the web app, so restrict them by platform; keep server keys and secrets out of the repository.
 

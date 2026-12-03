@@ -80,6 +80,8 @@ export const toolLabels: Record<string, string> = {
     update_trip: '更新旅行', update_trip_day: '更新每日安排', delete_trip_day: '删除行程日',
     update_day_chain: '调整路线安排', delete_day_chain: '删除路线',
     search_destinations: '查询目的地', search_web: '搜索旅行资料', fetch_web: '阅读网页资料',
+    ctrip_travel_query: '询问携程问道', meituan_travel_query: '询问美团酒旅', fliggy_ai_search: '飞猪智能搜索',
+    fliggy_search_flights: '查询飞猪机票', fliggy_search_hotels: '查询飞猪酒店', fliggy_search_trains: '查询飞猪火车票', fliggy_search_poi: '查询飞猪景点',
     list_markers: '查看已收藏地点', create_marker: '收藏地点', update_marker: '更新地点', delete_marker: '删除地点',
     search_places: '搜索地点', get_place_details: '查询地点详情', get_directions: '查询路线', get_walking_directions: '查询步行路线',
     list_trips: '查看已有旅行', get_trip_detail: '查看旅行安排', create_trip: '创建旅行', add_day_to_trip: '添加行程日',
