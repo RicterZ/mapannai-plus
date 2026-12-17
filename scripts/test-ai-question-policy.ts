@@ -5,7 +5,7 @@ async function main(){
  assert.ok(planningPrompt.includes('禁止“顺便问一句”'))
  let round=0,writes=0
  await runPlanner({settings:{baseUrl:'https://example.com',apiKey:'',model:'mock'},messages:[{role:'user',content:'规划'}],context:{localDate:'2026-10-15',tripId:null,dayId:null}},()=>{},new AbortController().signal,{
-  assess:async()=>undefined,context:history=>history,
+  context:history=>history,
   connect:async()=>({tools:[{type:'function',function:{name:'create_marker',description:'mock',parameters:{type:'object'}}}],call:async()=>{writes++;return {content:[]}},close:async()=>{}}),
   complete:async(_url,_key,body)=>{
    const messages=(body as {messages:{role:string;content:string}[]}).messages

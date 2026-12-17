@@ -1,6 +1,6 @@
 # 独立 Agent 接入与验收
 
-当前实现是独立进程、LangGraph 阶段门禁、逐日核实和持久化执行日志的可测试版，不是无人值守任务系统。断线停止本次运行；相同请求可在重启后取回已记录结果，但未知写入不会自动重放。没有完整图 checkpoint，不能将普通写工具自动重试。
+当前实现是独立进程、精简 LangGraph `model ⇄ tools` 执行循环和持久化执行日志的服务。断线停止本次运行；相同请求可在重启后取回已记录结果，但未知写入不会自动重放。没有完整图 checkpoint，不能将普通写工具自动重试。
 
 ## 启动与兼容性
 
@@ -45,7 +45,7 @@ Docker / Compose 仅构建和启动 `mapannai` 一个容器，入口 `scripts/st
 
 工具循环：`model → tools → model → … → END`。模型无工具调用时结束；工具串行执行，整批重复调用 ID 在执行前拒绝。每次请求最多 64 轮模型执行（每轮可调用多个工具），历史最多 1200 条消息，图步数上限随轮数计算为 136。取消信号传播至模型与 MCP，工具可能已部分写入时仍通知前端刷新。模型上下文窗口和请求大小限制仍独立适用；提高轮数不等于自动压缩历史。
 
-业务规划仍通过统一提示词指导：需求讨论 → 每日主题与核实 → 用户授权后保存地点 → 创建旅行并保存每日标题 → 建立每日路线 → 汇总。用户已有旅行只修改相关日期。阶段评估以模型提取用户意图，程序按授权、缺项与阶段限制工具，逐日控制工具核实结构后推进；不应将这些约束宣称为确定性的人工审批或完整日规划子图。
+业务规划由统一提示词指导，按任务轻重自然推进：明确的小改动或交互选项作答后直接执行，不再设置额外的 `assess` 评估节点、`title`/`skeleton` 前置阶段、`authorizationQuote`/`skipReviewQuote` 授权拦截或 `finish_planning_day` 逐日锁；全新多日旅行仍按收集 → `change_title` → 只读核实与 `preview_itinerary` 草案确认 → 保存 → `submit_trip_review` 展示真实保存概览的顺序推进。程序保留的安全约束仅包括：单轮交互工具独占、重复 `tool_call_id` 拒绝、交互拒选/超时转文字等待、同一工具同类失败二次熔断与轮数/历史上限。
 
 下一阶段可恢复保存子图应按以下边界落地，而不是直接给当前通用图加 checkpoint：
 
@@ -99,45 +99,28 @@ git diff --check
 
 本次按用户授权部署至现有 HTTPS 入口，真实模型行为仍需人工验收；不要将 mock 测试当作真实模型质量保证。
 
-## 阶段评估接入（进行中）
+## 执行日志与保存概览
 
-Agent 已增加独立 assess 节点，结构化提取事实、缺项、用户授权原句、全程骨架及修改日期。缺关键条件或 collecting/outline/review/completed 阶段不向执行模型提供地图写工具；执行工具时再次检查可用集合。授权原句必须出自用户消息，外部工具结果不参与授权评估。评估仍由模型完成，逐字匹配只能阻止虚构引用，不代表完全可靠的用户意图认证。测试适配入口跳过评估，生产入口不跳过。
-
-当前阶段每轮从聊天记录重新评估；新增执行日志与逐日核实见下节，完整 checkpoint 与跨重启自动续跑仍待实现。新增 `npx tsx scripts/test-agent-workflow.ts` 验证阶段与缺项写入门禁。
-
-## 可测试版：逐日核实与执行日志
-
-已增加 `finish_planning_day` 和 `submit_trip_review` 两个 Agent 本地控制工具，不扩展公开地图 MCP。按骨架日期限制 dayId 写入；当天必须从 MCP 读取确认名称、成员、路线后才推进。整改时清除受影响日期的完成标记。全程核实提交审阅后，本轮写入门禁关闭。无地点的纯休息日目前不能通过自动核实，应先补明确安排，不宣称已完成。
+`submit_trip_review` 为 Agent 本地辅助工具，不扩展公开地图 MCP。它在多日行程保存或调整后从 MCP 读取真实旅行与地点名称并返回 `savedOverview`，供前端渲染已保存概览卡片（允许空休息日，不锁定后续对话）。
 
 Agent 使用独立 `AGENT_SQLITE_PATH` 记录请求指纹、最终消息、工具结果、数据变更和完成状态。相同请求重复提交只重放结果，不再次执行模型和工具。启动时未完成请求标记 interrupted，重放已记录结果后提示用户查询实际数据并继续，不自动重放未知写入。请求指纹包含凭据的不可逆摘要用于隔离，但凭据本身不保存；换模型或 Key 后不是同一个请求。日志包含私人会话和工具结果，请按私有数据备份、删除，当前不自动清理。
 
-这不是 LangGraph checkpoint：新一轮依旧通过聊天历史与实时查询恢复业务进度，不能保证任意崩溃点的自动续跑；原客户端不变，相同请求可取回已保存结果。仅支持单个 Agent 进程持有该日志库，不支持多副本共同启动。所有相关写工具全面幂等、审批版本与稳定 thread 归属尚未完成，禁止自动后台恢复。
+这不是 LangGraph checkpoint：新一轮依旧通过聊天历史与实时查询恢复业务进度，不能保证任意崩溃点的自动续跑；原客户端不变，相同请求可取回已保存结果。仅支持单个 Agent 进程持有该日志库，不支持多副本共同启动。
 
-新增自测：
+核心自测：
 
 ```bash
-npx tsx scripts/test-agent-workflow.ts
-npx tsx scripts/test-agent-day-loop.ts
+npx tsx scripts/test-agent-flow.ts
+npx tsx scripts/test-agent-service.ts
 npx tsx scripts/test-agent-recovery.ts
+npx tsx scripts/test-agent-tool-errors.ts
+npx tsx scripts/test-agent-round-limit.ts
+npx tsx scripts/test-interaction-suspend.ts
 ```
-
-分别验证授权缺项门禁、每日顺序与审阅后写入拦截、日志重启及敏感信息不落盘。外部模型仍可能错误解释用户意图或不遵守日流程；控制工具只核实保存结构，不核实营业时间、路线实际可行性或用户最终满意程度。
 
 ## 缓存友好的请求布局
 
-工具列表及顺序固定，system 提示词固定。原始历史不改写，最新旅行上下文与阶段状态追加到尾部，仅存在于当次模型请求中。所有工具对模型可见不代表有执行权限：执行入口校验阶段与授权，收集期拒绝 change_title。这样保留静态前缀，但不承诺具体 provider 的缓存命中；动态尾部在循环间仍会变化。业务状态目前仍部分在闭包与历史中，尚未实现可 checkpoint 的完整状态图，不应称为完整 LangGraph 持久化工作流。
-
-## 标题与骨架的实际节点
-
-当前图为 assess →（缺项：collecting；信息齐全：title → skeleton）→ planning/collecting → tools 循环，提交审阅转 review。title 节点单独生成标题并提交事件后 skeleton 才能执行；骨架生成使用结构化日期校验，连续日期不可重复，结果以 record_plan_skeleton 阶段记录保存至消息及执行日志。固定主 system 和工具集不随阶段改变，阶段生成器各有固定 system，不使用阶段增删工具破坏前缀。收集/规划/审阅模型节点共享流式模型执行实现，差异由图路由与执行权限决定。
-
-`npx tsx scripts/test-agent-stage-order.ts` 检查缺项不改标题、title 事件先于 skeleton 请求、未授权不写入、工具定义固定。此版本仍通过显式请求及聊天记录跨轮继续，不宣称具有完整 checkpoint 自动恢复、完全确定性的授权识别或所有写入的幂等。
-
-### Structured generation compatibility
-
-Assessment, title and skeleton generation use streaming Chat Completions, while accepting non-stream JSON responses as well. Invalid JSON/schema output gets one read-only repair attempt; transport errors and map writes are not retried. Safe diagnostics distinguish upstream HTTP status from invalid structured output without logging response bodies or credentials. Run `npx tsx scripts/test-agent-structured-completion.ts` for the compatibility checks. No additional environment variables are required.
-
-Text-only stage requests omit null/blank turns after stripping tool calls. A tool-only assistant turn must not be sent as `content: null` without its original tool calls, which strict Chat Completions providers may reject with HTTP 400. Original text order is retained; tool results remain excluded from assessment evidence.
+工具列表及顺序固定，system 提示词固定。原始历史不改写，最新旅行上下文（`<mapannai_context>`）与必要时的运行约束（`<agent_instruction>`）仅追加到尾部，存在于当次模型请求中。这样保留静态前缀，但不承诺具体 provider 的缓存命中。
 
 ### Private diagnostic transcript
 
@@ -155,9 +138,9 @@ Replay requires both explicit UUID `conversationId` and `requestId`, plus identi
 
 Choice cards always include a built-in “none / explain in text” action, documented in the tool description so models do not add duplicate fallback options. It resolves as `declined`, not a selection or timeout. Remaining tool execution in that turn is blocked and the model is instructed to ask one open question in text and wait for a new user message.
 
-### Draft approval, saved overview and chatting
+### Draft preview and saved overview
 
-Full drafts must be reviewed with `preview_itinerary` before any map writes. Explicit `continue` permits saving that draft, not arbitrary deletion, bookings or payments. Saving then verifies each day and the entire trip; `submit_trip_review` returns an overview read from actual saved days and marker names, automatically rendered in chat. The graph transitions into a real `chatting` node with the same system and tool definitions; execution rejects tools in this state. Assessment can route later modifications/new tasks back to planning with fresh draft approval. Approval currently relies on conversation tool history, not a signed/versioned plan object; do not claim a complete approval system.
+For full multi-day trip planning, the prompt guides the model to preview drafts with `preview_itinerary` before saving, and call `submit_trip_review` after saving so the UI renders an overview read from actual saved days and marker names. Small/clear edits and answered `ask_choice` selections execute directly without redundant text confirmation gates.
 
 ## Background execution and result polling
 
@@ -167,18 +150,10 @@ New tasks run independently of subscribers. Web restores pending polling on page
 
 Events live in the same Agent SQLite file. Model keys remain in memory. This survives client disconnection, not execution process crashes: completed results remain retrievable after restart; formerly running tasks become `interrupted`. Do not automatically replay uncertain writes. It is not LangGraph checkpoint recovery. Pending interactions still expire after 60 seconds and fall back to waiting for text.
 
-### 独立地点操作
-
-`acting` 用于地点查询、收藏及单项编辑，不要求旅行日期或每日归属，不运行标题、骨架、逐日核实与全程草案确认。写入仍需明确用户授权，当前仅开放 create_marker/update_marker；旅行操作不得借此绕过草案批准。chatting/completed 与超时拒选后的模型请求保留固定工具定义，但动态尾部只指示文字回复，不再混入规划工具执行要求。历史草案批准只作用于规划状态，不改变独立任务状态。
-
 ### 图片输入
 
-用户消息可附加 `images: string[]`，最多4个HTTPS图片URL；content仍是文本，旧客户端无需变更。Web复用已有COS上传，支持每张10MB以内JPG/PNG/WebP、预览及发送前移除。模型请求在传输边界转成标准Chat Completions的text/image_url内容块，需求评估和执行均可看图。模型必须支持视觉输入且能够访问该URL；图片会交给用户配置的第三方模型服务，请勿上传敏感证件。
+用户消息可附加 `images: string[]`，最多4个HTTPS图片URL；content仍是文本，旧客户端无需变更。Web复用已有COS上传，支持每张10MB以内JPG/PNG/WebP、预览及发送前移除。模型请求在传输边界转成标准Chat Completions的text/image_url内容块。模型必须支持视觉输入且能够访问该URL；图片会交给用户配置的第三方模型服务，请勿上传敏感证件。
 
 ### 工具失败反馈
 
-工具循环将已知流程拦截原因、参数字段路径与校验码作为tool结果加入历史，供模型下一轮修正。结果带code及executed（false或unknown）；调用进入MCP后异常不能保证未写入，必须先查询再操作。未知异常正文不透传，脱敏trace记录工具、错误类型和执行阶段。上游已返回的MCP isError结果仍按原协议送回模型。取消、模型请求失败、需求评估失败及执行上限属于终止性错误，只能交由客户端展示并由后续请求继续，不自动重试未知写入。
-
-### 明确免确认
-
-用户对当前具体日程明确要求“无需再确认、按此执行”时，评估返回skipReviewQuote原话；执行端验证用户消息确有该原话、当前已授权且无阻塞缺项后，可免除草案卡片。较新的预览决策或全程完成记录会使旧免确认失效，不能将历史其他任务授权挪用到当前任务。未提供免确认指令时继续使用原草案审批流程。任务范围与撤销识别仍依赖需求评估，不宣称具备完整版本化审批能力。
+工具循环将已知流程拦截原因、参数字段路径与校验码作为tool结果加入历史，供模型下一轮修正。结果带code及executed（false或unknown）；调用进入MCP后异常不能保证未写入，必须先查询再操作。未知异常正文不透传，脱敏trace记录工具、错误类型和执行阶段。上游已返回的MCP isError结果仍按原协议送回模型。取消、模型请求失败及执行上限属于终止性错误，只能交由客户端展示并由后续请求继续，不自动重试未知写入。

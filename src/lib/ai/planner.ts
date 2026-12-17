@@ -8,5 +8,5 @@ import type { requestCompletion } from './endpoint'
 export async function runPlanner(request: ChatRequest, emit: (event: ChatEvent) => void, signal: AbortSignal,
     deps: { connect?: typeof connectPlanningTools; complete?: typeof requestCompletion } = {}) {
     return runAgent(request, emit, signal,
-        { connect: deps.connect || connectPlanningTools, complete: deps.complete, assess: async () => undefined, context: history => attachTripContext(history, request.context) })
+        { connect: deps.connect || connectPlanningTools, complete: deps.complete, context: history => attachTripContext(history, request.context) })
 }

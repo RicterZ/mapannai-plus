@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { RunStore } from '../src/agent/run-store'
-import { completedDates, verifySavedDay } from '../src/agent/day-progress'
 import type { ChatRequest } from '../src/lib/ai/protocol'
 
 const directory = mkdtempSync(path.join(tmpdir(), 'mapannai-recovery-'))
@@ -33,14 +32,5 @@ try {
     assert.equal(store.begin(id)!.status, 'completed')
     assert.equal(readFileSync(filename).includes(Buffer.from(request.settings.apiKey)), false)
     assert.notEqual(store.key({ ...request, settings: { ...request.settings, apiKey: 'other-owner' } }), id)
-    const detail = { days: [{ id: 'day1', date: '2026-10-15', title: '巷陌闲步', markerIds: ['a', 'b'], chains: [['a', 'b']] }] }
-    const verified = verifySavedDay(detail, 'day1', ['2026-10-15'])
-    assert.equal(verified.verified, true)
-    assert.throws(() => verifySavedDay(detail, 'day1', ['2026-10-16']))
-    assert.throws(() => verifySavedDay({ days: [{ ...detail.days[0], title: '' }] }, 'day1'))
-    assert.equal(verifySavedDay({ days: [{ ...detail.days[0], chains: [] }] }, 'day1').verified, true, 'saved members do not require an artificial route')
-    assert.throws(() => verifySavedDay({ days: [{ ...detail.days[0], chains: [['a', 'unknown']] }] }, 'day1'))
-    const dates = completedDates([{ role: 'tool', name: 'finish_planning_day', tool_call_id: 'finish', content: JSON.stringify(verified) }])
-    assert(dates.has('2026-10-15'))
-    console.log('Recovery checks passed: persistent journal, interrupted run detection, duplicate exclusion, credential isolation, daily saved-data validation')
+    console.log('Recovery checks passed: persistent journal, interrupted run detection, duplicate exclusion, credential isolation')
 } finally { store.close(); rmSync(directory, { recursive: true, force: true }) }

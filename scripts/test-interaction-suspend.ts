@@ -18,7 +18,6 @@ async function main() {
     const { runPlanner } = await import('../src/agent/planner')
     const { RunStore } = await import('../src/agent/run-store')
     const planner: typeof runPlanner = (request, emit, signal) => runPlanner(request, emit, signal, {
-        assess: async () => undefined,
         context: history => history,
         connect: async () => ({ tools: [], call: async () => ({ content: [] }), close: async () => {} }) as never,
         complete: async (_url, key, body) => {

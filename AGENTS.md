@@ -322,14 +322,12 @@ ssh -p 22 -o BatchMode=yes root@server \
 ## 独立 Agent 边界
 
 - 生产聊天由 `src/agent/main.ts` 独立 Node 进程运行，Web `/api/ai/chat` 通过内部 WebSocket 代理并保留原 NDJSON/ChatEvent 协议，不要求客户端升级。Agent 不导入地图 DB 或 Web 服务，通过固定 HTTP MCP 调用业务能力；`src/lib/ai/planner.ts` 仅作隔离测试适配，不是生产回退路径。
-- LangGraph 当前为 model/tools 有界执行图，业务规划阶段仍由提示词引导；尚无强制审批、持久化 checkpoint、跨重启恢复或可靠事件重放，不得宣称已经具备。断线/停止传播取消，已保存数据不回滚。完整设计与限制见 `docs/agent-service.md`。
+- LangGraph 为精简的 `model ⇄ tools` 有界执行图（移除原 `assess` 评估、`title`/`skeleton` 前置阶段、`authorizationQuote`/`skipReviewQuote` 硬门禁和 `finish_planning_day` 逐日锁），业务流程由系统提示词与模型自主判断引导，减少多余 LLM 往返和误拦截。保留的运行时硬约束：`MAX_MODEL_ROUNDS=64`（图步数 136）、`MAX_AI_HISTORY_MESSAGES=1200`、固定系统提示词与工具前缀（动态 `<mapannai_context>` 仅追加尾部）、交互工具单独调用、重复 `tool_call_id` 整批拒绝、交互拒选/超时转文字等待（`tool_choice=none`）、同一工具同类失败第二次熔断。`change_title` 由模型直接调用；`submit_trip_review` 从 MCP 读取真实旅行与地点名称生成 `savedOverview` 卡片（不因休息日/无标题报错，也不锁定后续对话）。断线/停止传播取消，已保存数据不回滚。验证 `npx tsx scripts/test-agent-flow.ts` 与 `scripts/test-agent-service.ts`，完整设计见 `docs/agent-service.md`。
 - Agent 非回环监听必须配置独立 AGENT_TOKEN，不在 URL/浏览器发送内部凭据；Web 认证沿用现有 middleware。API_TOKEN 仅用于 Agent 到 Web MCP，模型 Key 仅用于单次执行，不落盘。联网工具保留在 MCP 服务端以兼容现有外部客户端。
 - 新工具参数保持向后兼容：create_trip.dayTitles 可选；update_trip_day 仅改标题且校验旅行归属；create_trip/create_day_chain 的可选 operationId 在 SQLite tool_operations 中与业务写入同事务保存，复用不同参数拒绝，旧调用不带则保持原行为。其他写工具尚未全部幂等，不允许对整个图盲目自动重试。
 - `npx tsx scripts/test-agent-service.ts` 启动真实独立子进程、本地模型 mock、HTTP MCP 和隔离 SQLite，验证 Web 协议兼容、WebSocket、标题和幂等；不等于真实模型/地图 SDK/生产部署验证。生产部署只构建同一镜像，须检查容器内两个进程，不能只验证 Web。
 
-- Agent assess 节点独立评估需求、缺项和用户授权原句；无授权、有关键缺项或收集/骨架/审阅/完成阶段只提供只读工具，执行端再次检查工具白名单。授权原句必须来自 user 消息，不能从工具结果推断。此轮没有 checkpoint，不能称为跨重启可恢复；`scripts/test-agent-workflow.ts` 检查阶段门禁。
-
-- 可测试 Agent 增加每日核实控制工具 finish_planning_day/submit_trip_review，按骨架顺序核实实际保存结构，提交审阅后本轮禁止写入。独立 AGENT_SQLITE_PATH 执行日志记录最终消息与工具结果，同请求重放不再执行；重启未完成请求只恢复记录并提示核实，不自动重放未知写入。日志不保存模型 Key；单 Agent 实例，不是 LangGraph checkpoint，不能称为完整自动恢复。验证 scripts/test-agent-day-loop.ts 与 scripts/test-agent-recovery.ts。
+- 独立 AGENT_SQLITE_PATH 执行日志记录最终消息与工具结果，同请求重放不再执行；重启未完成请求只恢复记录并提示核实，不自动重放未知写入。日志不保存模型 Key；单 Agent 实例，不是 LangGraph checkpoint，不能称为完整自动恢复。验证 `scripts/test-agent-recovery.ts`。
 
 - 聊天会话 ID 使用现有 uuid.v4，兼容局域网 HTTP 缺少 crypto.randomUUID 的环境；真实模型凭据仍建议仅通过 HTTPS 使用。
 
@@ -337,17 +335,7 @@ ssh -p 22 -o BatchMode=yes root@server \
 
 - AI 附加的历史旅行及内部ID仅用于工具定位和复用，不主动罗列历史旅行，不凭旅行名/日期推断节奏或偏好；用户要求列表时只展示名称、日期和摘要。正常回复、标题与笔记不输出业务或工具调用内部ID，用户明确索取除外；网页提示词与 MCP workflow 同步。
 
-- AI 顺序固定：关键需求收集完成→change_title→制定全程骨架→逐日规划。收集期或有阻塞缺项时程序不提供 change_title，执行白名单同样拒绝；改标题无需地图保存授权。评估器只提取已有骨架，不提前生成。
-
-- 网页 system 提示词按身份→程序指令优先→任务类型→规划流程→交互工具→失败处理→数据边界组织，保持4000字以内；标题与骨架由程序节点生成，提示词不再要求模型自行调用 change_title/制定骨架；草案阶段只读，保存顺序为 create_trip 后按日期逐天建点、建路线、finish_planning_day。程序追加的阶段/熔断尾部指令统一包在 `<agent_instruction>` 中，与用户发言区分。
-- 写入授权统一：非acting阶段的 workflow.authorized 由程序按草案continue或skipReviewQuote免确认推导，评估器的原话授权仅用于acting地点写入；修改草案确认后保持revising，待完成范围只覆盖affectedDays与addedDays。评估器将“排进某天/调整路线/修改某天”判为revising/planning而非acting。`npx tsx scripts/test-agent-authorization.ts` 验证修改范围、无草案不写入及连续失败熔断。
-- Agent 工具定义与顺序固定，不按阶段增删；权限由工具执行端独立检查，包括收集期禁止改标题。system 固定，旅行上下文及阶段指引仅追加在原始消息历史之后，不能改写第一条用户消息以破坏缓存前缀。缓存实际命中取决于上游服务，不能保证。
-
-- 图新增真实 title/skeleton 节点：assess 信息齐全后先生成标题并发 title 事件，成功后才生成骨架；收集/规划/审阅进入各自模型节点并复用固定工具集，骨架生成记录进入消息历史。脚本 test-agent-stage-order.ts 检查调用顺序及收集期拒绝改标题。仍无完整 checkpoint 自动续跑，不得混淆执行日志与图检查点。
-
-- 需求评估与 title/skeleton 的只读结构化生成同样使用流式 Chat Completions（兼容返回普通 JSON 的服务），避免依赖上游非流式支持；JSON/Schema 不合格仅修复重试一次，不重试网络请求或地图写入。失败日志区分固定 HTTP 状态类别与 StructuredOutputError，不记录模型正文或凭据。验证 `npx tsx scripts/test-agent-structured-completion.ts`。
-
-- 只读结构化阶段剥离工具调用后必须同时移除 null/空白正文消息，不能向上游发送无 tool_calls 且 content=null 的助手消息；保留其他文本原序。test-agent-workflow 与 test-agent-structured-completion 覆盖带工具历史的输入及修复请求。
+- 网页 system 提示词按身份→程序指令优先→按任务轻重推进→交互工具→失败处理→数据边界组织，保持4000字以内；小改动/单项操作意图明确直接执行，交互选择卡作答后立即执行不再二次索要文字授权；全新多日规划按收集→change_title→只读核实与 preview_itinerary 草案确认→保存→submit_trip_review 推进。工具定义与顺序固定，system 固定，`<mapannai_context>` 与尾部 `<agent_instruction>` 仅追加在原始消息历史之后，不改写前缀。
 
 - 可选 AGENT_TRACE_ENABLED=true 将诊断 transcript 写入现有 agent.db 的 trace_records 表，按 run_id 关联输入、节点、模型请求/完整已解析回复、工具事件、HTTP错误摘要和异常栈；不记录逐token帧/隐藏推理。模型Key与环境凭据、敏感字段和签名URL脱敏，DB权限600；仍包含私人对话，严禁输出原文到公共日志。保留7天（启动/写入清理），每run上限2000万字符，不影响执行日志幂等，不自动重试未知写入。用 scripts/test-agent-trace.ts 验证；旧失败无法补录，不能宣称已还原历史根因。
 
@@ -368,28 +356,13 @@ ssh -p 22 -o BatchMode=yes root@server \
 
 - 交互60秒超时与主动拒选采用同一文字询问门禁：保留timed_out/declined状态区别，但都将本轮tool_choice设为none、执行端禁止后续工具，要求只问一个开放问题后等待用户回复。不得以超时为理由自行安排或假设继续；所有交互类型适用。
 
-- 规划保存边界：完整未保存草案通过preview_itinerary确认后才允许地图写入；单独“保存”意图不足以绕过草案确认。continue只批准该草案，不授权其他删除/预订/付款。保存全程核实后submit_trip_review返回真实savedOverview，前端自动展示可切日期概览，进入图内chatting节点；system和工具列表保持固定，chatting的tool_choice=none且执行端拒绝工具。新任务/修改由assess流转回规划且需新草案确认。测试scripts/test-plan-review.ts、test-draft-write-gate.ts及day-loop；当前审批基于会话工具历史，不是签名版本化计划，不宣称完整审批系统。
-- 评估missing非空时强制回collecting并撤销旧草案批准，执行端禁止preview_itinerary及地图写入，保留只读查询和逐个提问。返回WORKFLOW_BLOCKED与明确澄清原因，不将已知流程拦截伪装成参数错误；其他异常继续脱敏。scripts/test-workflow-missing-gate.ts验证缺项不弹确认、不写入，以及补齐后重新确认可保存。无需新增环境变量。
 - Agent每请求最多64轮执行模型调用、1200条历史消息；LangGraph步数按轮数计算为136，避免图先于模型轮数截停。工具批次可含多个调用，交互工具仍必须单独调用；额度与上游上下文窗口限制不变。scripts/test-agent-round-limit.ts验证长循环正常完成及上限停止，无新增环境变量。
 
-- 骨架日期检查先验证有限时间戳再转换ISO；真实日期、连续唯一及可提取的已确认ISO范围校验在结构化输出修复重试内进行，禁止占位日期导致RangeError。评估日期为空时回收集并禁止写入；修改当前旅行且日期为空时先只读获取真实日期骨架。历史骨架仅在日期一致时复用。scripts/test-plan-dates.ts覆盖非法日期、闰年、跨年、范围及修复。
+- 新Web聊天使用后台任务API POST /api/ai/runs、GET /api/ai/runs/{id}?after=序号、DELETE显式停止；执行与订阅连接解耦，断网/刷新不取消任务。每run独立随机能力token放x-run-token（不在URL），原API认证叠加；游标和会话归属及待交互卡片保存在浏览器，消息与游标同步落盘后续拉，不用同文匹配其他端。原/api/ai/chat保持旧流兼容。事件持久化到原agent.db，模型Key仅内存；完整消息和每秒累计partial支持追上生成。进程/容器重启仅保留已落盘结果、运行任务标interrupted，不自动重放未知写入或承诺完整checkpoint恢复。scripts/test-background-runs.ts覆盖独立运行、能力隔离、游标、显式取消及重启读取。
 
-- 新Web聊天使用后台任务API POST /api/ai/runs、GET /api/ai/runs/{id}?after=序号、DELETE显式停止；执行与订阅连接解耦，断网/刷新不取消任务。每run独立随机能力token放x-run-token（不在URL），原API认证叠加；游标和会话归属及待交互卡片保存在浏览器，消息与游标同步落盘后续拉，不用同文匹配其他端。原/api/ai/chat保持旧流兼容。事件持久化到原agent.db，模型Key仅内存；完整消息和每秒累计partial支持追上生成。进程/容器重启仅保留已落盘结果、运行任务标interrupted，不自动重放未知写入或承诺完整checkpoint恢复。后台交互仍60秒截止，离线超时转文字询问。scripts/test-background-runs.ts覆盖独立运行、能力隔离、游标、显式取消及重启读取。
+- Web AI支持每条最多4张JPG/PNG/WebP图片，每张10MB以内，复用COS直传并保存HTTPS展示URL；发送前可移除，上传失败不发送。协议user.images为可选HTTPS URL数组，旧文本客户端兼容；模型传输边界转换为标准text/image_url内容块。需要支持视觉输入的模型及可访问图片URL，图片会发送给用户配置的模型服务，勿上传敏感资料。无需新增环境变量。scripts/test-ai-images.ts验证格式与URL限制。
 
-- 独立地点查询/收藏/编辑使用acting状态：无需旅行日期、每日归属、骨架和全程草案；只允许只读工具及明确授权的create_marker/update_marker，旅行写入仍走规划审批。例外为已保存行程的注记修改（标记/取消重点、已有访问/交通的时间时长车次备注、日期标题）：acting下允许不带markerIds的update_day_chain与仅改标题的update_trip_day，增删地点/重排/新建删除路线仍需修改草案确认。评估missing仅限当前操作必需信息；历史草案批准不得将acting/chatting转成planning。自然聊天及超时/拒选的动态尾部不得再追加调用规划工具的指令，固定工具列表不变，不解析执行正文DSML。scripts/test-agent-acting.ts验证独立收藏和聊天尾部。无新增环境变量。
-
-- Web AI支持每条最多4张JPG/PNG/WebP图片，每张10MB以内，复用COS直传并保存HTTPS展示URL；发送前可移除，上传失败不发送。协议user.images为可选HTTPS URL数组，旧文本客户端兼容；模型传输边界转换为标准text/image_url内容块，需求评估和阶段生成也保留附件。需要支持视觉输入的模型及可访问图片URL，图片会发送给用户配置的模型服务，勿上传敏感资料。无需新增环境变量。scripts/test-ai-images.ts验证格式与URL限制。
-
-- 目标旅行不限于网页当前打开的旅行：评估器输出用户点名的 targetTripName，程序在 list_trips 中按名称唯一匹配（精确优先、再包含）得到 targetTripId，用于修改骨架/日期核对并附加到上下文；未点名、无匹配或多义时回退当前旅行。不要求用户在应用中切换旅行。
-- 修改当前旅行时日期骨架以数据库真实日期为准；affectedDays的ISO/月日（12/31、1月5日等）按该旅行日期唯一匹配；新增日期只来自评估结果显式的 addedDays（真实ISO日期，不要求紧邻首尾），并入骨架由模型先 add_day_to_trip；无法匹配的日期回到collecting询问用户，不直接终止任务。逐日写入与 finish_planning_day 可按任意顺序处理待完成日期，submit_trip_review 前须全部核实，不将“1月4日”直接与ISO日期比较。跨年不推定年份，不改旅行日期。
-
-- finish_planning_day核实真实日期、标题、非空地点成员及已有路线引用完整性；地点成员不强制组成路线，禁止为通过核实捏造路线。已知核实失败原因通过WORKFLOW_BLOCKED返回模型，不吞成泛化参数错误。
-
-- update_trip_day仅修改标题，不受逐日地点/路线执行顺序限制；草案批准、授权和审阅后停止写入门禁仍适用。写入不在待完成范围内的日期时返回可操作日期列表及WORKFLOW_BLOCKED，避免模型盲目重试。
-
-- Agent工具执行错误统一区分WORKFLOW_BLOCKED（已知门禁/JSON格式）、INVALID_ARGUMENTS（schema字段路径及校验码）、TOOL_EXECUTION_FAILED（调用已进入MCP、写入结果未知）、INTERNAL_ERROR（未调用工具的内部异常）。每个失败写入tool消息供下一轮模型读取，并记录脱敏tool-failure trace；禁止向模型透传未知异常正文或凭据。submit_trip_review同样保留逐日核实原因。scripts/test-agent-tool-errors.ts覆盖模型实际收到原因及未知错误脱敏。核实/概览内部读取的MCP isError正文（截断1000字）与JSON解析失败按WORKFLOW_BLOCKED返回；INVALID_ARGUMENTS附Zod message；传输失败按超时/鉴权/服务不可用分类且不透传原文；同批工具调用ID重复时改名配对并整批不执行退回模型；结构化输出修复重试附上次校验原因。同一工具同一错误码（含MCP isError）在单次请求内第二次失败即熔断：后续tool_choice=none、执行端拒绝工具，追加尾部指令要求只如实说明失败原因与所需用户操作后结束；acting阶段的未授权/旅行写入拦截文案不提及全程草案。取消、轮数/历史上限、模型网络/结构化输出失败属于任务终止，反馈客户端而不是假装模型能在同次请求继续修复。
-
-- 当前具体日程允许用户明确免除草案卡片确认：评估skipReviewQuote必须逐字来自用户对当前任务的免确认指令，且authorized为true、missing为空才生效。后续预览决策（含超时/拒选）或已核实完成会使旧免确认失效，后续撤销/新任务由评估清空；不可据此扩大删除/预订/付款授权。scripts/test-review-waiver.ts验证用户原话、历史失效、缺项门禁与实际写入。此机制仍依赖模型识别任务范围，不是签名审批系统，无新增环境变量。
+- Agent工具执行错误统一区分WORKFLOW_BLOCKED（已知门禁/JSON格式）、INVALID_ARGUMENTS（schema字段路径及校验码）、TOOL_EXECUTION_FAILED（调用已进入MCP、写入结果未知）、INTERNAL_ERROR（未调用工具的内部异常）。每个失败写入tool消息供下一轮模型读取，并记录脱敏tool-failure trace；禁止向模型透传未知异常正文或凭据。scripts/test-agent-tool-errors.ts覆盖模型实际收到原因及未知错误脱敏。概览内部读取的MCP isError正文（截断1000字）与JSON解析失败按WORKFLOW_BLOCKED返回；INVALID_ARGUMENTS附Zod message；传输失败按超时/鉴权/服务不可用分类且不透传原文；同批工具调用ID重复时改名配对并整批不执行退回模型。同一工具同一错误码（含MCP isError）在单次请求内第二次失败即熔断：后续tool_choice=none、执行端拒绝工具，追加尾部指令要求只如实说明失败原因与所需用户操作后结束。取消、轮数/历史上限、模型网络失败属于任务终止，反馈客户端而不是假装模型能在同次请求继续修复。
 
 ## 旅行安排阅读
 

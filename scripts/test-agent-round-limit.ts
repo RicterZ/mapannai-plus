@@ -13,7 +13,7 @@ async function main() {
     for (const rounds of [40, 65]) {
         let calls = 0
         const run = runPlanner({ settings: { baseUrl: 'https://example.com', model: 'mock', apiKey: '' }, context: { localDate: '2026-10-16', tripId: null, dayId: null }, messages: Array.from({ length: 200 }, () => ({ role: 'user' as const, content: '继续' })) }, () => {}, new AbortController().signal, {
-            assess: async () => undefined, context: h => h,
+            context: h => h,
             connect: async () => ({ tools: [{ type: 'function', function: { name: 'list_trips', description: 'mock', parameters: { type: 'object' } } }], call: async () => ({ content: [] }), close: async () => {} }),
             complete: async () => Response.json({ choices: [{ message: ++calls <= rounds ? { content: null, tool_calls: [{ id: `call_${calls}`, type: 'function', function: { name: 'list_trips', arguments: '{}' } }] } : { content: '完成' } }] }),
         })
