@@ -49,7 +49,7 @@ function mapWorkspaceViewport() {
 // 根据地图提供者导入相应的样式
 import 'maplibre-gl/dist/maplibre-gl.css'
 
-export const AbstractMap = ({ renderer, googleJsKey, amapJsKey, amapSecurityCode, routeProvider }: { renderer: BasemapProviderType; googleJsKey: string; amapJsKey: string; amapSecurityCode: string; routeProvider: string }) => {
+export const AbstractMap = ({ renderer, googleJsKey, amapJsKey, amapSecurityCode, amapMapStyle, routeProvider }: { renderer: BasemapProviderType; googleJsKey: string; amapJsKey: string; amapSecurityCode: string; amapMapStyle?: string; routeProvider: string }) => {
     const searchPanelRef = useRef<HTMLDivElement>(null)
     const mapRef = useRef<any>(null)
     const suppressMapClickRef = useRef(false) // popup 内操作后短暂屏蔽地图点击
@@ -1005,6 +1005,7 @@ export const AbstractMap = ({ renderer, googleJsKey, amapJsKey, amapSecurityCode
                     ref={sdkRef}
                     apiKey={basemap === 'google' ? googleJsKey : amapJsKey}
                     securityCode={amapSecurityCode}
+                    mapStyle={basemap === 'amap' ? amapMapStyle : undefined}
                     routeProvider={routeProvider}
                     viewState={viewState}
                     markers={visibleMarkers}

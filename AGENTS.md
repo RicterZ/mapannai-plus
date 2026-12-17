@@ -155,7 +155,7 @@ MCP 工具直接调用服务层，不需要绕回本站 HTTP API。Web 与 MCP �
 - 验证：`npx tsx scripts/test-regional-map-services.ts` 使用隔离 SQLite 和 provider mock，验证区域选择、回退、缓存、临时失败重试、跨境虚线及搜索分页。
 - 合约入口 `src/types/map-provider.ts`；factory 在 `src/lib/map/providers/map-provider-factory.ts`。新能力先考虑合约，再实现各 provider，不把高德逻辑散落到通用 UI。
 - 高德底图使用官方 JS API 2.0；不要退回直接抓取 `webrd*.is.autonavi.com` 非标准瓦片的实现。
-- JS 地图使用 `AMAP_JS_KEY` 和配套 `AMAP_JS_SECURITY_CODE`；服务端使用独立的 Web 服务 Key `AMAP_API_KEY`。Google 后端使用 `GOOGLE_API_KEY`；前端境外底图使用可选 `GOOGLE_JS_KEY`，未设置时复用 `GOOGLE_API_KEY`，需启用 Maps JavaScript API 与计费，JS Key 会下发浏览器。其他变量详见 `env.example`。
+- JS 地图使用 `AMAP_JS_KEY` 和配套 `AMAP_JS_SECURITY_CODE`，高德底图样式通过可选 `AMAP_MAP_STYLE` 配置（默认 `amap://styles/whitesmoke`，支持内置样式名或自定义样式 ID，与 Google 端 `travelMapStyles` 保持浅色低干扰风格）；服务端使用独立的 Web 服务 Key `AMAP_API_KEY`。Google 后端使用 `GOOGLE_API_KEY`；前端境外底图使用可选 `GOOGLE_JS_KEY`，未设置时复用 `GOOGLE_API_KEY`，需启用 Maps JavaScript API 与计费，JS Key 会下发浏览器。其他变量详见 `env.example`。
 - 内部 DB、服务合约、路由缓存统一为 **WGS-84**，高德接口 / 渲染边界进行 **GCJ-02** 转换，避免双重偏移。Google 境内坐标按现有 provider 转换约定处理。
 - `isInChina` 使用六个包含矩形、七个排除矩形，供底图、服务选择与坐标转换共用；广岛、韩国、台湾等返回 false，境外不纠偏。仍非精确国境，朝鲜北部等部分地区可能被包含。改动转换逻辑前检查中国边界和海外地点的实际行为。
 - 网页总览与无目的地的旧旅行搜索使用当前可见范围，每侧扩展 20%；有目的地的旅行/每日视图分别使用各目的地固定中心范围；高德使用 polygon 搜索，泛词酒店 / 高铁站等映射为 POI 类型；Google 使用中心点与半径偏好。MCP 无范围名称搜索保留原行为。

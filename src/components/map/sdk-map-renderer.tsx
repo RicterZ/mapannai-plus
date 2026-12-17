@@ -86,6 +86,7 @@ interface Props {
     routeProvider: string
     apiKey: string
     securityCode: string
+    mapStyle?: string
     viewState: MapCamera
     markers: Marker[]
     searchResults: SearchResult[]
@@ -229,6 +230,7 @@ export const SDKMapRenderer = React.forwardRef<MapRendererHandle, Props>(functio
                 center: toDisplayPoint(latest.current.viewState),
                 viewMode: '2D',
                 resizeEnable: true,
+                ...(props.renderer === 'amap' ? { mapStyle: latest.current.mapStyle || 'amap://styles/whitesmoke' } : {}),
             })
             mapRef.current = map
             map.on('click', onClick)
