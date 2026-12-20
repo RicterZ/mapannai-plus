@@ -116,6 +116,7 @@ MCP 工具直接调用服务层，不需要绕回本站 HTTP API。Web 与 MCP �
 - marker 去重使用坐标 hash 与距离兜底逻辑；不要因创建新链而重复创建已有地点。
 - 修改旅行开始日期沿用现有天数并顺移每日日期；删除指定一天后维护剩余日期与旅行范围。
 - `TripDay.colorIndex` 是持久化每日色号；日期变更、其他天删除、视图切换不应造成颜色漂移。地图、侧栏、标签使用统一色彩函数，避免相邻天都落入同一色系。
+- 通用笔记已移除：地点笔记只存在于 `trip_marker_notes`（行程笔记）。`markers.markdown_content` 列与 REST `markdownContent` 字段仅为旧客户端兼容保留（迁移后为空），Web UI 与 MCP 不再展示或写入；存量迁移用 `node scripts/migrate-general-notes.cjs`（默认 dry-run，`--apply --backup <新文件>`，原文存 `general_note_migrations`，幂等，孤立地点只列出不处理）。
 - 地点内容主要是 Tiptap HTML；不要把历史 `markdownContent` 命名误认为仅支持纯 Markdown。
 
 - 旅行层级的 `Trip.description` 已停用：创建表单、Web API、数据返回和 MCP 工具不再读写/暴露。SQLite 旧列只保留兼容，更新其他旅行字段不覆盖历史值；地点富文本和路线访问/交通备注继续使用。此变更不需要新增环境变量。

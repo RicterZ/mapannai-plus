@@ -38,7 +38,7 @@ function PlaceEditingSession({ marker, onClose, onSave }: { marker: Marker; onCl
     return <PlaceEditorDialog key={key} title="编辑地点" address={marker.content.address} initial={initial}
         tripNote={scope ? { tripName: trip?.name || '本次旅行', placeName: marker.content.title || '未命名地点' } : undefined}
         scopeEditor={{ values, onChange: next => setDrafts(current => ({ ...current, [key]: next })), navigation: <nav aria-label="选择编辑内容" className="space-y-2 border-b border-gray-200 pb-4">
-            {[{ id: null, label: '通用资料' }, ...choices].map(choice => <button key={choice.id ?? 'shared'} type="button" aria-pressed={scope === choice.id}
+            {[{ id: null, label: '地点资料' }, ...choices].map(choice => <button key={choice.id ?? 'shared'} type="button" aria-pressed={scope === choice.id}
                 onClick={() => setScope(choice.id)} className={cn('block min-h-[44px] w-full rounded-xl border px-3 py-2 text-left text-sm', scope === choice.id ? 'border-blue-300 bg-blue-50 text-gray-900' : 'border-gray-200 bg-white text-gray-600')}>{choice.label}</button>)}
         </nav> }} saveLabel="保存地点" onClose={onClose} onSave={async next => {
             const all = { ...drafts, [key]: next }

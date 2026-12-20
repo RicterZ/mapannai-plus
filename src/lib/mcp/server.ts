@@ -26,7 +26,7 @@ function createMcpServer(): McpServer {
     version: '1.0.0',
     description: `MapAnNai 交互式旅行地图编辑器。核心概念：Marker（地点标记）、Trip（旅行）、TripDay（旅行中的某天）。推荐 Workflow：1) create_trip 创建旅行 → 2) plan_trip_day 批量创建地点并加入某天。搜索、地点详情、路线可分别选择 Google 或高德后端；可调用 workflow prompt 获取完整使用指南。`,
   }, {
-    instructions: '地点有两种笔记，写入前先判断归属：通用笔记属于地点本身、所有旅行共享，用 update_marker.markdownContent / create_marker.content，只写长期介绍；行程笔记属于某次旅行，用 update_trip_marker_note（显式 tripId，先 get_trip_marker_note 取 expectedUpdatedAt），活动、门票、当次时间安排、照片与心得都写这里；plan_trip_day 的 content 也写入行程笔记。用户提到某次旅行、活动或“这次/这趟”时默认写行程笔记，无法判断时先询问，不要写进通用笔记。',
+    instructions: '地点笔记只有行程笔记：属于某次旅行，用 update_trip_marker_note（显式 tripId，先 get_trip_marker_note 取 expectedUpdatedAt），介绍、活动、门票、当次时间安排、照片与心得都写这里；plan_trip_day 的 content 也写入行程笔记。地点本身不再保存通用笔记，无法判断所属旅行时先询问。',
   })
 
   // Register all tools
@@ -64,7 +64,7 @@ function createMcpServer(): McpServer {
 
 
 - 平台 POI 引用保存在 \`placeReferences\`，只使用正式搜索结果或用户明确提供的引用，不编造、不从名称/坐标推断。创建工具自动保存正式搜索结果引用；\`update_marker\` 可按平台合并调用方声明的引用，服务端只校验结构，不验证真实性。
-- **Marker**：地图上的地点标记，包含坐标、标题、图标类型、富文本内容（HTML）。内容字段（\`content\` / \`markdownContent\`）存储 Tiptap 富文本编辑器输出的 HTML，支持标题（h1/h2/h3）、加粗、斜体、下划线、无序/有序列表、引用块、图片。通过 MCP 写入时请传入合法 HTML，例如：\`<h2>浅草寺</h2><p>东京最古老的寺庙。</p><ul><li>开放时间：6:00–17:00</li></ul>\`。
+- **Marker**：地图上的地点标记，包含坐标、标题、图标类型。行程笔记 content 存储 Tiptap 富文本编辑器输出的 HTML，支持标题（h1/h2/h3）、加粗、斜体、下划线、无序/有序列表、引用块、图片。通过 MCP 写入时请传入合法 HTML，例如：\`<h2>浅草寺</h2><p>东京最古老的寺庙。</p><ul><li>开放时间：6:00–17:00</li></ul>\`。
 - **Trip**：一次旅行，包含名称、日期范围，创建时自动按天生成 TripDay。
 - **TripDay**：旅行中的某一天，包含当天的 marker 列表和行程链（chains）。
 - **Chain**：一天内 marker 的有序连线，用于在地图上显示游览路线。
@@ -110,7 +110,7 @@ function createMcpServer(): McpServer {
 - ❌ 错误：「浅草寺」「金阁寺」「外滩」
 - 原因：Google Places 对无城市名的简称容易返回错误地区的同名地点。
 - 城市前缀仅用于搜索消歧，最终 Marker 标题只保存真实地点名称；不得添加自定义区域、日期、行程编号、分隔符或备注。名称本身含区域时保留，例如「呼和浩特假日酒店」；「深圳 某皇冠假日酒店」应保存为「某皇冠假日酒店」，「泰山石敢当 | 9.25 日」应保存为「泰山石敢当」。
-- 创建工具的 name 同时用于搜索与初始标题；对 status=created 的结果，用 update_marker 将 title 改为已核实的地点本名。status=existing 的已有收藏不擅自改名。访问日期和备注使用行程日 / stops.note，长期地点介绍才使用 content / markdownContent；活动、门票、当次旅行照片必须使用 update_trip_marker_note（显式tripId），先读取 get_trip_marker_note 并传 expectedUpdatedAt。不要把某次活动写入全局地点笔记。
+- 创建工具的 name 同时用于搜索与初始标题；对 status=created 的结果，用 update_marker 将 title 改为已核实的地点本名。status=existing 的已有收藏不擅自改名。访问日期和备注使用行程日 / stops.note；地点介绍、活动、门票、当次旅行照片都使用 update_trip_marker_note（显式tripId），先读取 get_trip_marker_note 并传 expectedUpdatedAt。地点不再有全局笔记。
 
 ### country 参数说明
 - \`search_places\`、\`create_marker\`、\`plan_trip_day\` 均有 \`country\` 参数，**默认值为 \`CN\`（中国）**。

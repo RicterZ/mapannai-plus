@@ -46,6 +46,8 @@ export function PlaceEditorDialog({ title, address, initial, onClose, onSave, tr
     const [error, setError] = useState('')
     const uploadId = useId()
     const busy = saving || uploading || bodyUploading
+    // Places have no shared note body; only trip-scoped notes carry rich content.
+    const showBody = !!tripNote || !!noteScope
     const close = () => { if (!busy) onClose() }
     const dialogRef = useDialogFocus(true, close, busy)
     const save = async () => {
@@ -62,13 +64,13 @@ export function PlaceEditorDialog({ title, address, initial, onClose, onSave, tr
         } finally { setSaving(false) }
     }
     return createPortal(<div className="fixed inset-0 modal-viewport z-[200] flex items-center justify-center bg-black/30 p-4" onMouseDown={event => { if (event.target === event.currentTarget) close() }}>
-        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="dialog-card place-editor-dialog flex max-h-full w-full max-w-[880px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl outline-none">
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={`dialog-card place-editor-dialog flex max-h-full w-full ${showBody ? 'max-w-[880px]' : 'max-w-[420px]'} flex-col overflow-hidden rounded-2xl bg-white shadow-2xl outline-none`}>
             <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-5 py-4">
                 <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
                 <button type="button" disabled={busy} onClick={close} aria-label="关闭" className="workspace-icon-button"><X size={18} /></button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto lg:flex lg:overflow-hidden">
-                <fieldset disabled={busy} className="min-w-0 space-y-5 border-b border-gray-100 bg-gray-50/60 p-5 lg:w-[280px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+                <fieldset disabled={busy} className={`min-w-0 space-y-5 border-b border-gray-100 bg-gray-50/60 p-5 ${showBody ? 'lg:w-[280px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r' : 'flex-1 border-b-0'}`}>
                     {scopeEditor?.navigation}
                     <label className="block text-xs font-medium text-gray-500">{tripNote ? '本次旅行显示标题（可选）' : '地点名称'}<input value={values.title} onChange={event => setValues({ ...values, title: event.target.value })} className="workspace-field mt-2" placeholder={tripNote?.placeName || "给这个地点起个名字"} /></label>
                     {address && <p className="text-xs leading-5 text-gray-500">{address}</p>}
@@ -95,12 +97,12 @@ export function PlaceEditorDialog({ title, address, initial, onClose, onSave, tr
                         </div> : <label htmlFor={uploadId} className="flex h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white text-xs text-gray-400 hover:border-gray-400"><ImagePlus size={22} />{uploading ? '上传中…' : '添加封面'}</label>}
                     </div>
                 </fieldset>
-                <div className="flex min-h-[300px] min-w-0 flex-1 flex-col lg:min-h-0">
+                {showBody && <div className="flex min-h-[300px] min-w-0 flex-1 flex-col lg:min-h-0">
                     <div className="pt-2" />
                     <div className={`min-h-0 flex-1 ${busy ? 'pointer-events-none opacity-60' : ''}`} aria-busy={busy}>
                         <RichEditor editable={!busy} onUploadingChange={setBodyUploading} content={values.markdownContent} onChange={markdownContent => setValues(current => ({ ...current, markdownContent }))} placeholder="记录想做的事、地址提示或旅行攻略…" />
                     </div>
-                </div>
+                </div>}
             </div>
             <div className="shrink-0 border-t border-gray-100 px-5 py-4">
                 {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}

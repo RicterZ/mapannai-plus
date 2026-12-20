@@ -2,7 +2,6 @@
 
 import { placeMemberships } from '@/lib/trips/place-memberships'
 import { TripPlaceNotes } from '@/components/trips/trip-place-notes'
-import { GeneralPlaceNotes } from '@/components/trips/general-place-notes'
 import type { Trip } from '@/types/trip'
 import { PlaceIcon } from '@/components/ui/place-icon'
 
@@ -96,10 +95,7 @@ export const Sidebar = ({ onClose }: { onClose?: () => void }) => {
                         </button>
                     })}</div></section>}
                     {!memberships.length && <PlaceCover marker={marker} tripId={null} className="aspect-video w-full rounded-2xl object-cover" />}
-                    {memberships.length ? <>
-                        <TripPlaceNotes marker={marker} tripId={noteTripId} />
-                        <GeneralPlaceNotes marker={marker} />
-                    </> : <TripPlaceNotes marker={marker} tripId={null} />}
+                    {!!memberships.length && <TripPlaceNotes marker={marker} tripId={noteTripId} />}
                 </div>
             </div> : <div className="flex flex-1 items-center justify-center p-8 text-sm text-gray-400">选择一个地点查看详情</div>}
         </div>
