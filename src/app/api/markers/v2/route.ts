@@ -1,3 +1,4 @@
+import { resolveMarkerTitle } from '@/lib/places/marker-title'
 import { parsePlaceReferences, PlaceReferencesValidationError } from '@/lib/places/place-references'
 import type { MapSearchResult } from '@/types/map-provider'
 import { NextRequest, NextResponse } from 'next/server';
@@ -26,7 +27,7 @@ async function searchPlace(name: string, country: string, provider?: string): Pr
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { name, iconType, content, country = 'JP', provider } = body;
+    const { name, title, iconType, content, country = 'JP', provider } = body;
 
     if (!name || !iconType) {
       return NextResponse.json(
@@ -51,15 +52,22 @@ export async function POST(request: NextRequest) {
     const featureId = `coord_${coordinateHash}`;
     const now = new Date();
 
+    const resolvedTitle = resolveMarkerTitle({
+      title: typeof title === 'string' ? title : undefined,
+      searchResultName: result.name,
+      fallbackName: name,
+    });
+
     const properties = {
       placeReferences: declared === undefined ? result.placeReferences : declared,
       markdownContent: content || '',
       headerImage: null,
+      address: result.address || null,
       iconType: iconType as MarkerIconType,
       next: [],
       metadata: {
         id: featureId,
-        title: name,
+        title: resolvedTitle,
         description: '用户创建的标记',
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),

@@ -1,5 +1,6 @@
 import { tripMarkerNotePatchSchema } from '@/lib/trips/trip-marker-note'
 import { getTripMarkerNote, updateTripMarkerNote } from '@/lib/db/trip-marker-note-service'
+import { resolveMarkerTitle } from '@/lib/places/marker-title'
 import { tripDestinationSchema, tripDestinationsSchema } from '@/lib/trips/destination'
 /**
  * MCP Trip Tools
@@ -216,14 +217,15 @@ export function registerTripTools(server: McpServer) {
     // plan_trip_day
     server.tool(
         'plan_trip_day',
-    '旅行规划工具：按名称批量创建地点 marker 并加入旅行的某一天。\n\n【地点名称规则】每个地点名称必须包含城市名，例如「东京 浅草寺」「京都 伏见稻荷」，禁止只写地点简称，避免搜索返回错误地区的同名地点。\n\n【行程合理性校验 - 必须执行】所有地点创建完成后，计算同一天内任意两个成功定位的地点之间的直线距离。若存在两点距离超过 100 公里，必须停止并向用户报告：哪个地点疑似定位错误、其当前坐标是什么、距其他地点多远。不得默默忽略异常坐标继续规划。\n\n【错误处理】若某地点搜索失败（status: error），必须告知用户并建议换一个更精确的名称重试，不应跳过。',
+    '旅行规划工具：按名称批量创建地点 marker 并加入旅行的某一天。\n\n【地点名称与标题规则】places[].name 必须包含城市名用于搜索消歧（如「上海 虹桥新天地购物中心」「东京 浅草寺」），避免搜索返回错误地区的同名地点；但城市/地区前缀仅用于搜索消歧，最终保存的 Marker 标题只保留真实地点本名，不得添加自定义地区前缀、日期、编号或备注（地点自身正式名称包含地区名时保留，如「国家会展中心(上海)」「呼和浩特假日酒店」）。可传可选 title 指定保存标题；省略时优先使用地图搜索返回的规范地点名。\n\n【行程合理性校验 - 必须执行】所有地点创建完成后，计算同一天内任意两个成功定位的地点之间的直线距离。若存在两点距离超过 100 公里，必须停止并向用户报告：哪个地点疑似定位错误、其当前坐标是什么、距其他地点多远。不得默默忽略异常坐标继续规划。\n\n【错误处理】若某地点搜索失败（status: error），必须告知用户并建议换一个更精确的名称重试，不应跳过。',
         {
             tripId: z.string().describe('旅行 ID'),
             dayId: z.string().describe('天 ID'),
             provider: z.enum(['google', 'amap']).optional().describe('地点搜索后端，不填按区域自动选择，境内高德优先并回退 Google'),
             country: z.string().optional().default('CN').describe('限定搜索国家代码，默认 CN（中国）。规划其他国家时必须修改，例如 JP（日本）、KR（韩国）、US（美国）。填错会导致同名地点定位到错误国家。'),
             places: z.array(z.object({
-                name: z.string().describe('地点名称，必须包含城市/区域名，例如「京都 金阁寺」「大阪 心斋桥」，避免只写地点简称'),
+                name: z.string().describe('用于地图搜索的地点关键词，必须包含城市/区域名以消歧（如「上海 虹桥新天地购物中心」「京都 金阁寺」）；此前缀仅用于搜索，不作为最终保存标题'),
+                title: z.string().optional().describe('可选：最终保存的 Marker 标题，只保留真实地点本名，不得带自定义城市/地区前缀、日期或备注（名称本身含地区名时保留，如「国家会展中心(上海)」「呼和浩特假日酒店」）；省略时优先使用地图搜索返回的规范地点名'),
                 iconType: z.enum(['activity', 'location', 'hotel', 'shopping', 'food', 'landmark', 'park', 'natural', 'culture', 'transit']),
                 content: z.string().optional().describe('写入该旅行的“行程笔记”，HTML 格式（Tiptap 富文本）；已有不同的行程笔记时不覆盖并返回 noteWarning。'),
             })).min(1).describe('按访问顺序排列的地点列表。所有地点应在合理的同日游览范围内（任意两点距离不超过 100 公里）'),
@@ -242,6 +244,11 @@ export function registerTripTools(server: McpServer) {
                     if (!searchResults?.length) throw new Error(`找不到: ${place.name}`)
 
                     const coordinates = searchResults[0].coordinates
+                    const resolvedTitle = resolveMarkerTitle({
+                        title: place.title,
+                        searchResultName: searchResults[0].name,
+                        fallbackName: place.name,
+                    })
                     const coordinateHash = generateCoordinateHash(coordinates.longitude, coordinates.latitude)
                     const featureId = `coord_${coordinateHash}`
 
@@ -255,10 +262,11 @@ export function registerTripTools(server: McpServer) {
                                 placeReferences: searchResults[0].placeReferences,
                                 markdownContent: '',
                                 headerImage: null,
+                                address: searchResults[0].address || null,
                                 iconType: place.iconType,
                                 next: [],
                                 metadata: {
-                                    id: featureId, title: place.name,
+                                    id: featureId, title: resolvedTitle,
                                     description: 'MCP 行程规划', isPublished: true,
                                     createdAt: now, updatedAt: now, coordinateHash,
                                 },
@@ -279,7 +287,15 @@ export function registerTripTools(server: McpServer) {
                             if (note?.content && note.content !== place.content) noteWarning = '地点已加入，已有旅行笔记未改；请先读取笔记再明确更新'
                             else updateTripMarkerNote(tripId, markerId, { content: place.content, expectedUpdatedAt: note?.updatedAt ?? null })
                         }
-                        return { name: place.name, id: markerId, status: existing ? 'existing' : 'created', noteWarning, coordinates, placeReferences: getMarkerById(markerId)!.properties.placeReferences }
+                        return {
+                            name: place.name,
+                            title: existing ? (existing.properties.metadata?.title || resolvedTitle) : resolvedTitle,
+                            id: markerId,
+                            status: existing ? 'existing' : 'created',
+                            noteWarning,
+                            coordinates,
+                            placeReferences: getMarkerById(markerId)!.properties.placeReferences,
+                        }
                     }).immediate()
                     results.push(saved)
                 } catch (err) {

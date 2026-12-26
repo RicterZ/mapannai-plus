@@ -20,13 +20,18 @@ import { registerTripTools } from './tools/trip-tools'
 import { registerWebTools } from './tools/web-tools'
 import { registerTravelTools } from './tools/travel-tools'
 
+export const MCP_SERVER_INSTRUCTIONS = [
+  '地点笔记只有行程笔记：属于某次旅行，用 update_trip_marker_note（显式 tripId，先 get_trip_marker_note 取 expectedUpdatedAt），介绍、活动、门票、当次时间安排、照片与心得都写这里；plan_trip_day 的 content 也写入行程笔记。地点本身不再保存通用笔记，无法判断所属旅行时先询问。',
+  '【地点命名规范】调用 search_places、create_marker、plan_trip_day 时，搜索词（query / places[].name）应带城市或地区前缀用于搜索消歧（如「上海 虹桥新天地购物中心」「东京 浅草寺」）；但城市/地区前缀仅用于搜索消歧，最终保存的 Marker 标题只保留真实地点本名，不得添加自定义城市/地区前缀、日期、行程编号、分隔符或备注。若地点自身正式名称包含地区名则保留（如「国家会展中心(上海)」「呼和浩特假日酒店」）。create_marker 与 plan_trip_day 支持可选 title 字段指定保存标题，省略时优先使用地图搜索返回的规范地点名。',
+].join('\n')
+
 function createMcpServer(): McpServer {
   const server = new McpServer({
     name: 'mapannai',
     version: '1.0.0',
     description: `MapAnNai 交互式旅行地图编辑器。核心概念：Marker（地点标记）、Trip（旅行）、TripDay（旅行中的某天）。推荐 Workflow：1) create_trip 创建旅行 → 2) plan_trip_day 批量创建地点并加入某天。搜索、地点详情、路线可分别选择 Google 或高德后端；可调用 workflow prompt 获取完整使用指南。`,
   }, {
-    instructions: '地点笔记只有行程笔记：属于某次旅行，用 update_trip_marker_note（显式 tripId，先 get_trip_marker_note 取 expectedUpdatedAt），介绍、活动、门票、当次时间安排、照片与心得都写这里；plan_trip_day 的 content 也写入行程笔记。地点本身不再保存通用笔记，无法判断所属旅行时先询问。',
+    instructions: MCP_SERVER_INSTRUCTIONS,
   })
 
   // Register all tools
@@ -109,8 +114,8 @@ function createMcpServer(): McpServer {
 - ✅ 正确：「东京 浅草寺」「京都 金阁寺」「上海 外滩」
 - ❌ 错误：「浅草寺」「金阁寺」「外滩」
 - 原因：Google Places 对无城市名的简称容易返回错误地区的同名地点。
-- 城市前缀仅用于搜索消歧，最终 Marker 标题只保存真实地点名称；不得添加自定义区域、日期、行程编号、分隔符或备注。名称本身含区域时保留，例如「呼和浩特假日酒店」；「深圳 某皇冠假日酒店」应保存为「某皇冠假日酒店」，「泰山石敢当 | 9.25 日」应保存为「泰山石敢当」。
-- 创建工具的 name 同时用于搜索与初始标题；对 status=created 的结果，用 update_marker 将 title 改为已核实的地点本名。status=existing 的已有收藏不擅自改名。访问日期和备注使用行程日 / stops.note；地点介绍、活动、门票、当次旅行照片都使用 update_trip_marker_note（显式tripId），先读取 get_trip_marker_note 并传 expectedUpdatedAt。地点不再有全局笔记。
+- 城市前缀仅用于搜索消歧，最终 Marker 标题只保存真实地点名称；不得添加自定义区域、日期、行程编号、分隔符或备注。名称本身含区域时保留，例如「国家会展中心(上海)」「呼和浩特假日酒店」；「上海 虹桥新天地购物中心」应保存为「虹桥新天地购物中心」，「泰山石敢当 | 9.25 日」应保存为「泰山石敢当」。
+- 创建工具（\`create_marker\` / \`plan_trip_day\`）的 \`name\` 仅用于搜索定位；最终保存的 Marker 标题优先使用显式传入的 \`title\`，省略时自动使用地图搜索返回的规范地点名（不会把搜索用的城市前缀直接写入标题）。若 \`status=created\` 后的标题仍需微调，可用 \`update_marker\` 修改；\`status=existing\` 的已有收藏不擅自改名。访问日期和备注使用行程日 / stops.note；地点介绍、活动、门票、当次旅行照片都使用 update_trip_marker_note（显式tripId），先读取 get_trip_marker_note 并传 expectedUpdatedAt。地点不再有全局笔记。
 
 ### country 参数说明
 - \`search_places\`、\`create_marker\`、\`plan_trip_day\` 均有 \`country\` 参数，**默认值为 \`CN\`（中国）**。

@@ -1,3 +1,4 @@
+import { resolveMarkerTitle } from '@/lib/places/marker-title'
 import { placeReferencesPatchSchema } from '@/lib/places/place-references'
 import type { PlaceReferences } from '@/types/place-references'
 /**
@@ -19,7 +20,7 @@ import {
     generateCoordinateHash,
 } from '@/lib/db/marker-service'
 
-async function searchPlaceCoordinates(name: string, country: string = 'CN', provider?: 'google' | 'amap'): Promise<{ latitude: number; longitude: number; address?: string; placeReferences?: PlaceReferences }> {
+async function searchPlaceCoordinates(name: string, country: string = 'CN', provider?: 'google' | 'amap'): Promise<{ latitude: number; longitude: number; name?: string; address?: string; placeReferences?: PlaceReferences }> {
   const googleProvider = mapProviderFactory.createServiceProvider('search', provider)
   const results = await googleProvider.searchPlaces(name, undefined, country)
   if (!results || results.length === 0) {
@@ -27,6 +28,7 @@ async function searchPlaceCoordinates(name: string, country: string = 'CN', prov
   }
   return {
     ...results[0].coordinates,
+    name: results[0].name,
     address: results[0].address,
     placeReferences: results[0].placeReferences,
   }
@@ -68,10 +70,11 @@ export function registerMarkerTools(server: McpServer) {
   // create_marker
   server.tool(
     'create_marker',
-    '按地点名称搜索坐标并在地图上创建一个新的 marker。支持批量创建。【重要】地点名称必须包含城市名（如「东京 浅草寺」），避免定位到错误地区。批量创建同一天行程的地点时，创建完成后必须校验所有地点坐标：若任意两点之间直线距离超过 100 公里，需立即警告用户并说明哪些地点疑似定位错误，不应默默继续。',
+    '按地点名称搜索坐标并在地图上创建一个新的 marker。支持批量创建。【命名规范】places[].name 应包含城市名用于搜索消歧（如「上海 虹桥新天地购物中心」「东京 浅草寺」），但城市/地区前缀仅用于搜索消歧，最终保存的 Marker 标题只保留真实地点本名，不得添加自定义地区前缀、日期、编号或备注（地点自身正式名称包含地区名时保留，如「国家会展中心(上海)」「呼和浩特假日酒店」）。可传可选 title 显式指定保存标题；省略时优先使用地图搜索返回的规范地点名。批量创建同一天行程的地点时，创建完成后必须校验所有地点坐标：若任意两点之间直线距离超过 100 公里，需立即警告用户并说明哪些地点疑似定位错误，不应默默继续。',
     {
       places: z.array(z.object({
-        name: z.string().describe('地点名称，必须包含城市名（用于搜索坐标），例如「大阪 道顿堀」「上海 外滩」'),
+        name: z.string().describe('用于地图搜索的地点关键词，必须包含城市/地区名以消歧（如「上海 虹桥新天地购物中心」「大阪 道顿堀」）；此前缀仅用于搜索，不作为最终保存标题'),
+        title: z.string().optional().describe('可选：最终保存的 Marker 标题，只保留真实地点本名，不得带自定义城市/地区前缀、日期或备注（名称本身含地区名时保留，如「国家会展中心(上海)」「呼和浩特假日酒店」）；省略时优先使用地图搜索返回的规范地点名'),
         iconType: z.enum(['activity', 'location', 'hotel', 'shopping', 'food', 'landmark', 'park', 'natural', 'culture', 'transit'])
           .describe('图标类型'),
       })).min(1).describe('要创建的地点列表（支持批量）'),
@@ -82,7 +85,12 @@ export function registerMarkerTools(server: McpServer) {
       const results = []
       for (const place of places) {
         try {
-          const { placeReferences, ...coordinates } = await searchPlaceCoordinates(place.name, country, provider)
+          const { placeReferences, name: searchResultName, ...coordinates } = await searchPlaceCoordinates(place.name, country, provider)
+          const resolvedTitle = resolveMarkerTitle({
+            title: place.title,
+            searchResultName,
+            fallbackName: place.name,
+          })
           const coordinateHash = generateCoordinateHash(coordinates.longitude, coordinates.latitude)
           const featureId = `coord_${coordinateHash}`
 
@@ -93,6 +101,7 @@ export function registerMarkerTools(server: McpServer) {
             results.push({
               id: existing.id,
               name: place.name,
+              title: existing.properties.metadata?.title || resolvedTitle,
               status: 'existing',
               placeReferences: existing.properties.placeReferences ?? null,
               coordinates: {
@@ -112,7 +121,7 @@ export function registerMarkerTools(server: McpServer) {
             iconType: place.iconType as MarkerIconType,
             metadata: {
               id: featureId,
-              title: place.name,
+              title: resolvedTitle,
               description: 'MCP 创建的标记',
               createdAt: now.toISOString(),
               updatedAt: now.toISOString(),
@@ -125,6 +134,7 @@ export function registerMarkerTools(server: McpServer) {
           results.push({
             id: featureId,
             name: place.name,
+            title: resolvedTitle,
             status: 'created',
             placeReferences: getMarkerById(featureId)!.properties.placeReferences,
             coordinates,
@@ -151,7 +161,7 @@ export function registerMarkerTools(server: McpServer) {
     {
       placeReferences: placeReferencesPatchSchema.optional().describe('调用方声明的 POI 引用，服务端只校验结构、不验证真实性；省略保留，null 清空，对象按平台合并。不得编造 ID。'),
       markerId: z.string().describe('要更新的 marker ID'),
-      title: z.string().optional().describe('新的标题'),
+      title: z.string().optional().describe('新的标题（只保留真实地点本名，不得添加自定义城市/地区前缀、日期、编号或备注；名称本身含地区名时保留，如「国家会展中心(上海)」「呼和浩特假日酒店」）'),
       iconType: z.enum(['activity', 'location', 'hotel', 'shopping', 'food', 'landmark', 'park', 'natural', 'culture', 'transit'])
         .optional().describe('新的图标类型'),
     },
