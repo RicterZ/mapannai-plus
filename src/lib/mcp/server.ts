@@ -23,6 +23,7 @@ import { registerTravelTools } from './tools/travel-tools'
 export const MCP_SERVER_INSTRUCTIONS = [
   '地点笔记只有行程笔记：属于某次旅行，用 update_trip_marker_note（显式 tripId，先 get_trip_marker_note 取 expectedUpdatedAt），介绍、活动、门票、当次时间安排、照片与心得都写这里；plan_trip_day 的 content 也写入行程笔记。地点本身不再保存通用笔记，无法判断所属旅行时先询问。',
   '【地点命名规范】调用 search_places、create_marker、plan_trip_day 时，搜索词（query / places[].name）应带城市或地区前缀用于搜索消歧（如「上海 虹桥新天地购物中心」「东京 浅草寺」）；但城市/地区前缀仅用于搜索消歧，最终保存的 Marker 标题只保留真实地点本名，不得添加自定义城市/地区前缀、日期、行程编号、分隔符或备注。若地点自身正式名称包含地区名则保留（如「国家会展中心(上海)」「呼和浩特假日酒店」）。create_marker 与 plan_trip_day 支持可选 title 字段指定保存标题，省略时优先使用地图搜索返回的规范地点名。',
+  '【重点地点与重点行程】规划或整理行程时，应主动将真正关键的节点标为重点：核心主要活动、必去地标、有预约或严格时间不能耽误的访问标为重点地点（stops.isHighlight: true）；不能耽误的关键交通（航班、高铁/城际、关键轮渡或严格衔接转场）标为重点行程（legs.isHighlight: true）。宁缺毋滥，不必每天都有重点，普通顺路点与常规市内短途不标。建链（plan_trip_day / create_day_chain）后，用 get_trip_detail 取得 routeChains[].id（chainId）与 stops[].id（stopId），再通过 update_day_chain 写入 stops/legs 的 isHighlight（新建路段须带 mode）。',
 ].join('\n')
 
 function createMcpServer(): McpServer {
@@ -60,7 +61,7 @@ function createMcpServer(): McpServer {
 - 每日 \`routeChains\` 是完整路线；兼容 \`chains\` 仅是 marker ID 顺序投影。路线使用稳定 \`id\`，每次地点访问 \`stops\` 有独立 \`id\` 和 \`markerId\`。
 - \`stops\`：\`startTime\`（当天当地 HH:mm）、\`durationMinutes\`（用户计划停留分钟数）、\`note\`。isHighlight 标记此次访问为重点地点，优先显示当天地图标签。不要改全局地点来保存一次访问的安排。
 - \`legs\`：有方向的相邻访问 \`fromStopId\` / \`toStopId\`、\`mode\`、独立线路/车次号 \`serviceNumber\`（地铁2号线、公交101、G123、NH920、船班号），以及同样的时间/时长/note；不要把车次号写进 note。
-- 重点地点是路线中的某一次地点访问（stops.isHighlight）；重点行程是两个有方向相邻访问之间的一段交通（legs.isHighlight）。两者与各自note同级，不属于全局Marker、整条路线、整天或整个旅行。true在旅行/每日地图显示重点卡片，包含名称或交通方式/车次、时间、时长、备注；不影响寻路、顺序或计划时长。仅按用户明确要求设置，不自动按热门、停留时长或跨城标记；有歧义先确认具体访问或路段。false/null取消，省略保留；取消重点不清除备注或交通安排。先读取get_trip_detail，用chainId与stopId定位，再通过update_day_chain的stops/legs写入isHighlight。
+- 重点地点是路线中的某一次地点访问（stops.isHighlight）；重点行程是两个有方向相邻访问之间的一段交通（legs.isHighlight）。两者与各自note同级，不属于全局Marker、整条路线、整天或整个旅行。true在旅行/每日地图显示重点卡片，包含名称或交通方式/车次、时间、时长、备注；不影响寻路、顺序或计划时长。规划行程时应主动为特别关键、不能耽误、属于主要活动的节点标重点（如核心活动/主景点、有预约或固定场次的访问、航班/高铁/关键轮渡等不能误点的交通）；宁缺毋滥，不必每天都有，普通餐饮、顺路闲逛或常规市内短途不标；用户明确指定增删时优先按用户要求。false/null取消，省略保留；取消重点不清除备注或交通安排。先读取get_trip_detail，用chainId与stopId定位，再通过update_day_chain的stops/legs写入isHighlight。
 - 使用 \`update_day_chain\`，优先 \`chainId\`，\`stops\` / \`legs\` 支持局部修改；省略保留、null清除时间/时长/车次号/备注，\`remove:true\` 清除一段交通安排。新建路段必须给 mode。时间不会自动排程，计划时长与寻路结果分开。
 - 地点访问的安排跟随访问ID；修改访问顺序后只展示仍然有方向相邻的交通安排；暂时断开的边存入 inactiveLegs，移回同一有向相邻访问时恢复，反向边不继承。移除地点或明确清除安排才删除，不把安排搬到另一条路线。删除路线保留地点。
 

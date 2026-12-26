@@ -117,20 +117,28 @@ async function main() {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
 
     try {
-      // 2a. Verify server instructions preserve trip note rule and add title rule
+      // 2a. Verify server instructions preserve trip note rule, add title rule, and guide proactive highlights
       const instructions = client.getInstructions()
       assert.ok(instructions, 'McpServer must expose instructions to MCP clients')
       assert.match(instructions, /地点笔记只有行程笔记/)
       assert.match(instructions, /城市\/地区前缀仅用于搜索消歧/)
       assert.match(instructions, /国家会展中心\(上海\)/)
       assert.match(instructions, /呼和浩特假日酒店/)
+      assert.match(instructions, /重点地点与重点行程/)
+      assert.match(instructions, /stops\.isHighlight/)
+      assert.match(instructions, /不必每天都有重点/)
 
       // 2b. Verify tool schemas & descriptions
       const { tools } = await client.listTools()
       const createMarkerTool = tools.find(t => t.name === 'create_marker')
       const planTripDayTool = tools.find(t => t.name === 'plan_trip_day')
+      const createDayChainTool = tools.find(t => t.name === 'create_day_chain')
+      const updateDayChainTool = tools.find(t => t.name === 'update_day_chain')
       const updateMarkerTool = tools.find(t => t.name === 'update_marker')
-      assert.ok(createMarkerTool && planTripDayTool && updateMarkerTool)
+      assert.ok(createMarkerTool && planTripDayTool && createDayChainTool && updateDayChainTool && updateMarkerTool)
+      assert.match(planTripDayTool.description || '', /isHighlight/)
+      assert.match(createDayChainTool.description || '', /isHighlight/)
+      assert.match(updateDayChainTool.description || '', /不必每天都有/)
 
       for (const tool of [createMarkerTool, planTripDayTool]) {
         assert.match(tool.description || '', /仅用于搜索消歧/)

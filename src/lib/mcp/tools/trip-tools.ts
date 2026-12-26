@@ -217,7 +217,7 @@ export function registerTripTools(server: McpServer) {
     // plan_trip_day
     server.tool(
         'plan_trip_day',
-    '旅行规划工具：按名称批量创建地点 marker 并加入旅行的某一天。\n\n【地点名称与标题规则】places[].name 必须包含城市名用于搜索消歧（如「上海 虹桥新天地购物中心」「东京 浅草寺」），避免搜索返回错误地区的同名地点；但城市/地区前缀仅用于搜索消歧，最终保存的 Marker 标题只保留真实地点本名，不得添加自定义地区前缀、日期、编号或备注（地点自身正式名称包含地区名时保留，如「国家会展中心(上海)」「呼和浩特假日酒店」）。可传可选 title 指定保存标题；省略时优先使用地图搜索返回的规范地点名。\n\n【行程合理性校验 - 必须执行】所有地点创建完成后，计算同一天内任意两个成功定位的地点之间的直线距离。若存在两点距离超过 100 公里，必须停止并向用户报告：哪个地点疑似定位错误、其当前坐标是什么、距其他地点多远。不得默默忽略异常坐标继续规划。\n\n【错误处理】若某地点搜索失败（status: error），必须告知用户并建议换一个更精确的名称重试，不应跳过。',
+    '旅行规划工具：按名称批量创建地点 marker 并加入旅行的某一天。\n\n【地点名称与标题规则】places[].name 必须包含城市名用于搜索消歧（如「上海 虹桥新天地购物中心」「东京 浅草寺」），避免搜索返回错误地区的同名地点；但城市/地区前缀仅用于搜索消歧，最终保存的 Marker 标题只保留真实地点本名，不得添加自定义地区前缀、日期、编号或备注（地点自身正式名称包含地区名时保留，如「国家会展中心(上海)」「呼和浩特假日酒店」）。可传可选 title 指定保存标题；省略时优先使用地图搜索返回的规范地点名。\n\n【重点地点与重点行程】建链后若当天有特别关键、不能耽误或属于主要活动的访问/交通（不必每天都有），请调用 get_trip_detail 获取 chainId 与 stopId，再通过 update_day_chain 为对应 stops/legs 设置 isHighlight: true。\n\n【行程合理性校验 - 必须执行】所有地点创建完成后，计算同一天内任意两个成功定位的地点之间的直线距离。若存在两点距离超过 100 公里，必须停止并向用户报告：哪个地点疑似定位错误、其当前坐标是什么、距其他地点多远。不得默默忽略异常坐标继续规划。\n\n【错误处理】若某地点搜索失败（status: error），必须告知用户并建议换一个更精确的名称重试，不应跳过。',
         {
             tripId: z.string().describe('旅行 ID'),
             dayId: z.string().describe('天 ID'),
@@ -317,7 +317,7 @@ export function registerTripTools(server: McpServer) {
     // create_day_chain
     server.tool(
         'create_day_chain',
-        '使用已有标记 ID 按顺序为某天新增一条行程链；不会创建新地点。尚未加入当天的标记会自动加入。',
+        '使用已有标记 ID 按顺序为某天新增一条行程链；不会创建新地点。尚未加入当天的标记会自动加入。若路线中有特别关键、不能耽误或属于主要活动的访问/交通（不必每天都有），可用返回的 routeChain.id 与 stops[].id 接着调用 update_day_chain 标记 isHighlight: true。',
         {
             tripId: z.string().describe('旅行 ID'),
             dayId: z.string().describe('天 ID（来自 get_trip_detail）'),
@@ -340,7 +340,7 @@ export function registerTripTools(server: McpServer) {
     }
     server.tool(
         'update_day_chain',
-        '修改已有路线顺序、地点游览安排与路段交通安排，以及stops.isHighlight重点地点、legs.isHighlight重点行程。优先传稳定 chainId；省略字段保留，时间/时长/车次号/note传null清除。车次号独立放serviceNumber。计划时长不影响寻路缓存，不自动排程。',
+        '修改已有路线顺序、地点游览安排与路段交通安排，以及 stops.isHighlight 重点地点、legs.isHighlight 重点行程。规划行程时应主动为特别关键、不能耽误、属于主要活动的节点标重点（不必每天都有，宁缺毋滥）。优先传稳定 chainId；省略字段保留，时间/时长/车次号/note 传 null 清除。车次号独立放 serviceNumber。计划时长不影响寻路缓存，不自动排程。',
         {
             ...chainTarget,
             markerIds: z.array(z.string()).min(2).optional().describe('可选：修改后的完整地点顺序，至少两次访问，允许非相邻重复地点（ABA），禁止相邻重复（AA）；同地点已有访问按出现顺序复用'),

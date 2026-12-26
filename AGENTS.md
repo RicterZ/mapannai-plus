@@ -408,7 +408,7 @@ ssh -p 22 -o BatchMode=yes root@server \
 
 手动重点标签扩展多行280×132：标题/日期、计划时间和时长、访问或交通备注；交通标题含方式/车次，地点时长显示停留。未填字段隐藏，长备注卡片内滚动，避让使用相同尺寸；不显示地点序号或重复“交通”类型提示。
 
-- AI/MCP 的“重点地点”为 stops.isHighlight（一次访问），“重点行程”为 legs.isHighlight（有向相邻交通），均与note同级，仅控制旅行/每日地图重点卡片，不属于整条路线或全局地点；仅按用户明确要求设置，不自动推断。update_day_chain 暴露两种字段，false/null取消、省略保留。无新增环境变量。
+- AI/MCP 的“重点地点”为 stops.isHighlight（一次访问），“重点行程”为 legs.isHighlight（有向相邻交通），均与note同级，仅控制旅行/每日地图重点卡片，不属于整条路线或全局地点。AI 规划行程时应主动为特别关键、不能耽误、属于主要活动的访问或关键交通标重点（宁缺毋滥，不必每天都有），用户明确指定增删时优先按用户要求；MCP server instructions、workflow prompt、网页 AI prompt 及 plan_trip_day/create_day_chain/update_day_chain 说明保持同步。update_day_chain 暴露两种字段，false/null取消、省略保留。无新增环境变量。
 
 - Web启动进入默认旅行全览：优先开始日期>=本地今天的最近旅行，否则选择开始日期最近的过去旅行；无旅行则总览。不因缺少地点跳过旅行，镜头复用旅行全览逻辑。切换旅行默认显示已有重点卡片，不自动标重点。
 
